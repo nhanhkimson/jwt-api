@@ -1,13 +1,21 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { getOpenApiSpecYaml } from "@/lib/openapi/spec";
 
 export async function GET() {
-  const spec = readFileSync(join(process.cwd(), "openapi.yaml"), "utf-8");
-
-  return new Response(spec, {
+  return new Response(getOpenApiSpecYaml(), {
     headers: {
       "Content-Type": "application/yaml; charset=utf-8",
       "Cache-Control": "public, max-age=300",
+      "Access-Control-Allow-Origin": "*",
+    },
+  });
+}
+
+export async function OPTIONS() {
+  return new Response(null, {
+    status: 204,
+    headers: {
+      "Access-Control-Allow-Origin": "*",
+      "Access-Control-Allow-Methods": "GET, OPTIONS",
     },
   });
 }

@@ -1,6 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const protectedApiPrefixes = ["/api/accounts", "/api/transactions"];
+const corsExemptPaths = ["/api/openapi.yaml", "/api/docs"];
+
+function isSameOrigin(request: NextRequest, origin: string): boolean {
+  const host = request.headers.get("host");
+
+  if (!host) {
+    return false;
+  }
+
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+function buildCorsHeaders(
+  request: NextRequest,
+  requestOrigin: string | null,
+  allowedOrigin?: string,
+): HeadersInit {
+  if (requestOrigin && isSameOrigin(request, requestOrigin)) {
+    return {
+      "Access-Control-Allow-Origin": requestOrigin,
+      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+      "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    };
+  }
+
+  const origin = requestOrigin ?? allowedOrigin ?? "*";
+
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  };
+}
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -16,19 +53,25 @@ export function middleware(request: NextRequest) {
 
   const origin = request.headers.get("origin");
   const allowedOrigin = process.env.ALLOWED_ORIGIN;
+  const corsHeaders = buildCorsHeaders(request, origin, allowedOrigin);
 
   if (request.method === "OPTIONS") {
     return new NextResponse(null, {
       status: 204,
-      headers: buildCorsHeaders(origin, allowedOrigin),
+      headers: corsHeaders,
     });
   }
 
+  const isCorsExempt = corsExemptPaths.some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
+  );
+
   if (
+    !isCorsExempt &&
     origin &&
     allowedOrigin &&
     origin !== allowedOrigin &&
-    pathname.startsWith("/api/")
+    !isSameOrigin(request, origin)
   ) {
     return NextResponse.json(
       {
@@ -51,33 +94,18 @@ export function middleware(request: NextRequest) {
       },
       {
         status: 401,
-        headers: buildCorsHeaders(origin, allowedOrigin),
+        headers: corsHeaders,
       },
     );
   }
 
   const response = NextResponse.next();
 
-  for (const [key, value] of Object.entries(
-    buildCorsHeaders(origin, allowedOrigin),
-  )) {
+  for (const [key, value] of Object.entries(corsHeaders)) {
     response.headers.set(key, value);
   }
 
   return response;
-}
-
-function buildCorsHeaders(
-  requestOrigin: string | null,
-  allowedOrigin?: string,
-): HeadersInit {
-  const origin = requestOrigin ?? allowedOrigin ?? "*";
-
-  return {
-    "Access-Control-Allow-Origin": origin,
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization",
-  };
 }
 
 export const config = {

@@ -1,0 +1,328 @@
+openapi: 3.0.3
+info:
+  title: Bank Mobile Auth API
+  description: JWT-based authentication API for the iOS banking app
+  version: 1.0.0
+servers:
+  - url: /
+    description: Current deployment (Vercel, local, etc.)
+  - url: https://api.yourbank.com
+    description: Production
+  - url: https://staging-api.yourbank.com
+    description: Staging
+  - url: http://localhost:3000
+    description: Local development
+
+tags:
+  - name: Auth
+    description: Login, token refresh, and logout
+  - name: Accounts
+    description: Authenticated account endpoints
+
+paths:
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate a user and issue tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: sokha.dev
+              password: yourSecurePassword123
+              deviceId: B3F1A2C4-1234-5678-9ABC-DEF012345678
+      responses:
+        '200':
+          description: Login successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                refreshToken: 8f14e45fceea167a5a36dedd4bea2543...
+                expiresIn: 900
+                tokenType: Bearer
+                user:
+                  id: usr_8821
+                  username: sokha.dev
+                  role: customer
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: validation_error
+                message: Invalid request body.
+        '401':
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: invalid_credentials
+                message: Username or password is incorrect.
+        '423':
+          description: Account temporarily locked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: account_locked
+                message: Account temporarily locked. Try again in 15 minutes.
+                retryAfter: 900
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: rate_limited
+                message: Too many login attempts. Please try again later.
+                retryAfter: 900
+
+  /api/auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Exchange a refresh token for a new token pair (rotates refresh token)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshRequest'
+            example:
+              refreshToken: 8f14e45fceea167a5a36dedd4bea2543...
+              deviceId: B3F1A2C4-1234-5678-9ABC-DEF012345678
+      responses:
+        '200':
+          description: New token pair issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokensResponse'
+              example:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                refreshToken: 9a2b3c4d5e6f708192a3b4c5d6e7f8091...
+                expiresIn: 900
+                tokenType: Bearer
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Refresh token invalid, expired, or reuse detected
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: invalid_refresh_token
+                message: Session expired. Please log in again.
+        '429':
+          description: Too many requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke a single refresh token (current device)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogoutRequest'
+            example:
+              refreshToken: 8f14e45fceea167a5a36dedd4bea2543...
+      responses:
+        '204':
+          description: Logged out successfully
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                missing:
+                  value:
+                    error: missing_token
+                    message: Authorization header with Bearer token is required.
+                expired:
+                  value:
+                    error: token_expired
+                    message: Access token expired.
+                malformed:
+                  value:
+                    error: malformed_token
+                    message: Access token is invalid or malformed.
+
+  /api/auth/logout-all:
+    post:
+      tags: [Auth]
+      summary: Revoke all refresh tokens for the authenticated user (all devices)
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: All sessions revoked
+        '401':
+          description: Missing or invalid access token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/accounts/balance:
+    get:
+      tags: [Accounts]
+      summary: Get the authenticated user's account balance
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Balance retrieved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountBalance'
+              example:
+                accountId: acc_4471
+                balance: 1520.75
+                currency: USD
+        '401':
+          description: Access token expired, missing, or malformed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                error: token_expired
+                message: Access token expired.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    LoginRequest:
+      type: object
+      required: [username, password, deviceId]
+      properties:
+        username:
+          type: string
+          example: sokha.dev
+        password:
+          type: string
+          format: password
+          example: yourSecurePassword123
+        deviceId:
+          type: string
+          format: uuid
+          example: B3F1A2C4-1234-5678-9ABC-DEF012345678
+
+    RefreshRequest:
+      type: object
+      required: [refreshToken, deviceId]
+      properties:
+        refreshToken:
+          type: string
+          example: 8f14e45fceea167a5a36dedd4bea2543...
+        deviceId:
+          type: string
+          format: uuid
+          example: B3F1A2C4-1234-5678-9ABC-DEF012345678
+
+    LogoutRequest:
+      type: object
+      required: [refreshToken]
+      properties:
+        refreshToken:
+          type: string
+          example: 8f14e45fceea167a5a36dedd4bea2543...
+
+    AuthTokensResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresIn, tokenType]
+      properties:
+        accessToken:
+          type: string
+          example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+        refreshToken:
+          type: string
+          example: 8f14e45fceea167a5a36dedd4bea2543...
+        expiresIn:
+          type: integer
+          example: 900
+        tokenType:
+          type: string
+          example: Bearer
+        user:
+          $ref: '#/components/schemas/User'
+
+    User:
+      type: object
+      properties:
+        id:
+          type: string
+          example: usr_8821
+        username:
+          type: string
+          example: sokha.dev
+        role:
+          type: string
+          example: customer
+
+    AccountBalance:
+      type: object
+      properties:
+        accountId:
+          type: string
+          example: acc_4471
+        balance:
+          type: number
+          format: float
+          example: 1520.75
+        currency:
+          type: string
+          example: USD
+
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+          example: invalid_credentials
+        message:
+          type: string
+          example: Username or password is incorrect.
+        retryAfter:
+          type: integer
+          nullable: true
+          example: 900

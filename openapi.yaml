@@ -4,6 +4,8 @@ info:
   description: JWT-based authentication API for the iOS banking app
   version: 1.0.0
 servers:
+  - url: /
+    description: Current deployment (Vercel, local, etc.)
   - url: https://api.yourbank.com
     description: Production
   - url: https://staging-api.yourbank.com

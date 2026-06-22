@@ -39,8 +39,25 @@ export function withCors<T>(
 ): NextResponse<T> {
   const requestOrigin = request.headers.get("origin");
   const allowedOrigin = process.env.ALLOWED_ORIGIN;
+  const host = request.headers.get("host");
 
-  if (allowedOrigin && requestOrigin && requestOrigin !== allowedOrigin) {
+  const isSameOrigin =
+    requestOrigin &&
+    host &&
+    (() => {
+      try {
+        return new URL(requestOrigin).host === host;
+      } catch {
+        return false;
+      }
+    })();
+
+  if (
+    allowedOrigin &&
+    requestOrigin &&
+    requestOrigin !== allowedOrigin &&
+    !isSameOrigin
+  ) {
     return response;
   }
 
