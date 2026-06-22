@@ -1,36 +1,86 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Bank Mobile Auth API
 
-## Getting Started
+JWT-based authentication API for the iOS banking app, built with Next.js App Router, TypeScript, Prisma, and PostgreSQL.
 
-First, run the development server:
+## Quick start
 
 ```bash
+cp .env.example .env
+# Set DATABASE_URL and JWT_SECRET (min 32 chars)
+
+npm install
+npm run db:generate
+npm run db:migrate
+npm run db:seed
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- API docs (Swagger UI): [http://localhost:3000/api/docs](http://localhost:3000/api/docs)
+- OpenAPI spec: [http://localhost:3000/api/openapi.yaml](http://localhost:3000/api/openapi.yaml)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Default seeded user: `sokha.dev` / `yourSecurePassword123`
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Endpoints
 
-## Learn More
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/auth/login` | Authenticate and issue access + refresh tokens |
+| POST | `/api/auth/refresh` | Rotate refresh token and issue new token pair |
+| POST | `/api/auth/logout` | Revoke current device refresh token |
+| POST | `/api/auth/logout-all` | Revoke all refresh tokens (all devices) |
+| GET | `/api/accounts/balance` | Example protected route |
 
-To learn more about Next.js, take a look at the following resources:
+## Refresh token rotation and reuse detection
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+This API uses **refresh token rotation** to limit the window of compromise if a refresh token is stolen.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+1. On login, the server returns an opaque refresh token (not a JWT). Only a SHA-256 hash is stored in the database.
+2. On `/api/auth/refresh`, the server validates the presented refresh token, **immediately revokes it**, and issues a **brand-new** refresh token plus a new access token.
+3. The iOS client must replace its stored refresh token on every successful refresh. Never reuse an old refresh token.
 
-## Deploy on Vercel
+**Reuse detection (security incident):** If a refresh token that has already been revoked is presented again, the server treats this as token theft (likely both attacker and legitimate client still hold copies). The server then:
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+- Revokes **all** refresh tokens for that user across **all** devices
+- Logs a `refresh_reuse_detected` audit event
+- Returns `401` with `invalid_refresh_token`
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The iOS app should respond by clearing local credentials and routing the user back to login. This is the same behavior as an expired refresh token from the client’s perspective, but the server audit trail distinguishes reuse from normal expiry.
+
+**Contract for iOS:**
+
+- Store `accessToken`, `refreshToken`, and `deviceId` securely (Keychain).
+- Refresh proactively before access token expiry (`expiresIn: 900` seconds).
+- On any `401` from refresh, force re-login.
+- Call `/api/auth/logout` on sign-out with the current refresh token.
+- Call `/api/auth/logout-all` after password change or when the user chooses “Sign out everywhere”.
+
+## Security features
+
+- bcrypt password hashing (cost factor 12+)
+- Refresh tokens stored as SHA-256 hashes
+- Failed login lockout (5 attempts / 15 minutes)
+- Rate limiting on login and refresh (per IP and per username/device)
+- Generic credential errors (no username enumeration)
+- Audit logging for compliance (`AuditLog` table)
+- CORS restricted to `ALLOWED_ORIGIN`
+- HTTPS enforced in production via middleware
+
+## Future enhancements
+
+- Multi-factor authentication (MFA)
+- OAuth / social login
+
+## Project structure
+
+```
+app/api/auth/          Auth route handlers
+app/api/accounts/      Protected example routes
+lib/auth/              JWT, refresh tokens, middleware, rate limiting
+lib/db/repositories/   Swappable repository interfaces (Prisma impl)
+openapi.yaml           Single source of truth for API contract
+prisma/schema.prisma   Database schema
+```
+
+## Environment variables
+
+See `.env.example` for all required variables.
